@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: localdrop-signaling
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Replace "*" with your deployed Cloudflare Pages URL after creating it
+      # e.g. https://localdrop.pages.dev
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: TRUST_PROXY
+        value: "true"
+      # Optional TURN relay (leave empty for free direct STUN-only P2P)
+      # - key: TURN_URL
+      #   value: turn:your-turn-server:3478
+      # - key: TURN_USERNAME
+      #   value: ""
+      # - key: TURN_CREDENTIAL
+      #   value: ""

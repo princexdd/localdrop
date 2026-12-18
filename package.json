@@ -1,0 +1,35 @@
+{
+  "name": "localdrop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Free-hosted WebRTC peer-to-peer file sharing platform with zero cloud file storage.",
+  "type": "module",
+  "engines": {
+    "node": ">=18.15.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n signaling,client -c cyan,magenta \"node --watch server/index.js\" \"vite\"",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "preview": "vite build && node server/index.js",
+    "verify": "node scripts/verify.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "lucide-react": "^0.511.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.1.7",
+    "vite": "^6.3.5"
+  }
+}
