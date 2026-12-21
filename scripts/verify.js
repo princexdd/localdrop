@@ -198,17 +198,21 @@ async function run() {
       binaryRejected ? 'error emitted' : 'packet dropped safely'
     );
 
-    // 11. Full pairing approval + SDP offer/answer + ICE relay handshake between A and B
+    // 11. Full pairing approval + lane-tagged SDP offer/answer + ICE relay handshake between A and B
     const reqReceived = new Promise((resolve) => b.once(SIGNALING_EVENTS.PAIR_REQUEST, resolve));
     const pairAck = await emitAck(a, SIGNALING_EVENTS.PAIR_REQUEST, {
       targetPeerId: regB.peer.id,
       batchId: 'batch-1',
+      laneCount: 4,
+      forceLanOnly: true,
       files: [{ id: 'file-1', name: 'movie.mp4', size: 1024 * 1024 * 120, mimeType: 'video/mp4' }],
     });
     assert.equal(pairAck.ok, true);
     const reqData = await reqReceived;
     assert.equal(reqData.fromPeer.name, 'iPhone 15');
     assert.equal(reqData.files[0].name, 'movie.mp4');
+    assert.equal(reqData.laneCount, 4);
+    assert.equal(reqData.forceLanOnly, true);
 
     const respReceived = new Promise((resolve) => a.once(SIGNALING_EVENTS.PAIR_RESPONSE, resolve));
     await emitAck(b, SIGNALING_EVENTS.PAIR_RESPONSE, {
@@ -221,31 +225,39 @@ async function run() {
     const offerReceived = new Promise((resolve) => b.once(SIGNALING_EVENTS.WEBRTC_OFFER, resolve));
     const offerAck = await emitAck(a, SIGNALING_EVENTS.WEBRTC_OFFER, {
       targetPeerId: regB.peer.id,
+      lane: 3,
       sdp: { type: 'offer', sdp: 'v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\n' },
       transferId: 'batch-1',
     });
     assert.equal(offerAck.ok, true);
-    assert.equal((await offerReceived).transferId, 'batch-1');
+    const offerData = await offerReceived;
+    assert.equal(offerData.transferId, 'batch-1');
+    assert.equal(offerData.lane, 3);
 
     const answerReceived = new Promise((resolve) => a.once(SIGNALING_EVENTS.WEBRTC_ANSWER, resolve));
     const ansAck = await emitAck(b, SIGNALING_EVENTS.WEBRTC_ANSWER, {
       targetPeerId: regA.peer.id,
+      lane: 3,
       sdp: { type: 'answer', sdp: 'v=0\r\no=- 456 2 IN IP4 127.0.0.1\r\n' },
       transferId: 'batch-1',
     });
     assert.equal(ansAck.ok, true);
-    assert.equal((await answerReceived).fromPeerId, regB.peer.id);
+    const ansData = await answerReceived;
+    assert.equal(ansData.fromPeerId, regB.peer.id);
+    assert.equal(ansData.lane, 3);
 
     const iceReceived = new Promise((resolve) =>
       b.once(SIGNALING_EVENTS.WEBRTC_ICE_CANDIDATE, resolve)
     );
     a.emit(SIGNALING_EVENTS.WEBRTC_ICE_CANDIDATE, {
       targetPeerId: regB.peer.id,
+      lane: 2,
       candidate: { candidate: 'candidate:1 1 UDP 2122260223 192.168.1.5 50000 typ host', sdpMid: '0', sdpMLineIndex: 0 },
     });
     const iceData = await iceReceived;
     assert.ok(iceData.candidate.candidate.includes('typ host'));
-    pass('Full pairing approval + SDP Offer/Answer + ICE candidate handshake verified');
+    assert.equal(iceData.lane, 2);
+    pass('Full pairing approval + 4-lane SDP Offer/Answer + ICE candidate handshake verified');
 
     // 12. Disconnected peer removed automatically
     const leftEvent = new Promise((resolve) => {

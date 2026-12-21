@@ -42,12 +42,20 @@ export const CHUNK_SIZE_OPTIONS = [
   { label: '256 KB', value: 256 * 1024, note: 'Max LAN throughput' },
 ];
 
+export const PARALLEL_LANE_OPTIONS = [
+  { label: '1x', value: 1, note: 'Single connection' },
+  { label: '2x', value: 2, note: 'Dual parallel' },
+  { label: '4x', value: 4, note: '4x parallel (fastest)' },
+];
+
 export const WEBRTC_DEFAULTS = {
   CHUNK_SIZE: 64 * 1024, // 64 KB default — broadly safe on Safari, Chrome, Android, Firefox
-  READ_BLOCK_SIZE: 2 * 1024 * 1024, // 2 MB disk read-ahead block (cuts mobile file IPC overhead 32x)
+  PARALLEL_LANES: 4, // 4 independent RTCPeerConnections (separate UDP/SCTP/DTLS pipelines!)
+  MAX_PARALLEL_LANES: 8,
+  READ_BLOCK_SIZE: 2 * 1024 * 1024, // 2 MB disk read-ahead block (double-buffered!)
   WRITE_BATCH_SIZE: 2 * 1024 * 1024, // 2 MB receiver write coalescing buffer
-  MAX_BUFFERED_AMOUNT: 8 * 1024 * 1024, // 8 MB backpressure ceiling keeps Wi-Fi pipe saturated
-  BUFFERED_LOW_THRESHOLD: 2 * 1024 * 1024, // 2 MB resume threshold
+  MAX_BUFFERED_AMOUNT: 4 * 1024 * 1024, // 4 MB per lane (16 MB total across 4 lanes)
+  BUFFERED_LOW_THRESHOLD: 1 * 1024 * 1024, // 1 MB resume threshold per lane
   SAFE_MEMORY_FALLBACK_BYTES: 500 * 1024 * 1024, // 500 MB safe ceiling for non-FS-Access browsers
   MAX_DEVICE_NAME_LENGTH: 40,
   ROOM_CODE_LENGTH: 6,
@@ -64,6 +72,7 @@ export const DEFAULT_STUN_SERVERS = [
 export const CONNECTION_KINDS = {
   DIRECT_LAN: 'direct-lan',
   DIRECT_P2P: 'direct-p2p',
+  HAIRPIN_PUBLIC: 'hairpin-public',
   RELAYED: 'relayed',
   CONNECTING: 'connecting',
   DISCONNECTED: 'disconnected',

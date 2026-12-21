@@ -80,6 +80,18 @@ function replyAck(ack, payload) {
   }
 }
 
+function sanitizeLane(rawLane) {
+  const n = Number.parseInt(String(rawLane ?? 0), 10);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(n, WEBRTC_DEFAULTS.MAX_PARALLEL_LANES - 1);
+}
+
+function sanitizeLaneCount(rawCount) {
+  const n = Number.parseInt(String(rawCount ?? 1), 10);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(n, WEBRTC_DEFAULTS.MAX_PARALLEL_LANES);
+}
+
 function validateSdp(sdp, expectedType) {
   if (!isPlainObject(sdp)) return null;
   if (sdp.type !== expectedType || typeof sdp.sdp !== 'string') return null;
@@ -299,6 +311,8 @@ export function registerSignalingHandlers(io) {
         fromPeer: roomStore.toPublicPeer(match.peerA),
         files,
         totalBytes,
+        laneCount: sanitizeLaneCount(payload.laneCount),
+        forceLanOnly: Boolean(payload.forceLanOnly),
         sentAt: new Date().toISOString(),
       });
       replyAck(ack, { ok: true });
@@ -347,6 +361,7 @@ export function registerSignalingHandlers(io) {
       io.to(match.peerB.socketId).emit(SIGNALING_EVENTS.WEBRTC_OFFER, {
         fromPeer: roomStore.toPublicPeer(match.peerA),
         sdp,
+        lane: sanitizeLane(payload.lane),
         transferId:
           typeof payload.transferId === 'string'
             ? payload.transferId.slice(0, 64)
@@ -365,6 +380,7 @@ export function registerSignalingHandlers(io) {
       io.to(match.peerB.socketId).emit(SIGNALING_EVENTS.WEBRTC_ANSWER, {
         fromPeerId: match.peerA.id,
         sdp,
+        lane: sanitizeLane(payload.lane),
         transferId:
           typeof payload.transferId === 'string'
             ? payload.transferId.slice(0, 64)
@@ -380,6 +396,7 @@ export function registerSignalingHandlers(io) {
       if (!match || candidate === undefined) return;
       io.to(match.peerB.socketId).emit(SIGNALING_EVENTS.WEBRTC_ICE_CANDIDATE, {
         fromPeerId: match.peerA.id,
+        lane: sanitizeLane(payload.lane),
         candidate,
       });
     });

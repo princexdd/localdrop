@@ -27,8 +27,10 @@ function ConnectionBadge({ kind }) {
       'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
     [CONNECTION_KINDS.DIRECT_P2P]:
       'border-sky-500/35 bg-sky-500/15 text-sky-300',
-    [CONNECTION_KINDS.RELAYED]:
+    [CONNECTION_KINDS.HAIRPIN_PUBLIC]:
       'border-amber-500/35 bg-amber-500/15 text-amber-300',
+    [CONNECTION_KINDS.RELAYED]:
+      'border-orange-500/35 bg-orange-500/15 text-orange-300',
     [CONNECTION_KINDS.CONNECTING]:
       'border-indigo-500/35 bg-indigo-500/15 text-indigo-300',
     [CONNECTION_KINDS.FAILED]:
@@ -50,6 +52,7 @@ export default function DevicesCard({
   selfPeer,
   selectedPeerId,
   peerConnectionKinds,
+  peerConnectionDetails,
   onSelectPeer,
   onRenameSelf,
 }) {
@@ -97,6 +100,7 @@ export default function DevicesCard({
             const isSelf = selfPeer && peer.id === selfPeer.id;
             const isSelected = selectedPeerId === peer.id;
             const connKind = peerConnectionKinds.get(peer.id);
+            const connDetails = peerConnectionDetails?.get(peer.id);
 
             return (
               <div
@@ -172,6 +176,11 @@ export default function DevicesCard({
                         </span>
                         {!isSelf && <ConnectionBadge kind={connKind} />}
                       </div>
+                      {!isSelf && connDetails?.summary && (
+                        <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400/90">
+                          {connDetails.summary}
+                        </p>
+                      )}
                     </>
                   )}
                 </div>

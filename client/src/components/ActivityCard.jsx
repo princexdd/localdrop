@@ -147,6 +147,12 @@ export default function ActivityCard({ history, onClear }) {
                       </div>
                     )}
 
+                    {item.connectionSummary && (
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-slate-500">
+                        {item.connectionSummary}
+                      </p>
+                    )}
+
                     {(item.status === 'failed' || item.status === 'cancelled') && item.error && (
                       <p className="mt-1 flex items-center gap-1 text-[10px] text-rose-300">
                         <XCircle className="h-3 w-3 shrink-0" />

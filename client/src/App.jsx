@@ -21,6 +21,8 @@ import ToastContainer from './components/ToastContainer.jsx';
 
 const DEVICE_NAME_KEY = 'localdrop_device_name';
 const CHUNK_SIZE_KEY = 'localdrop_chunk_size';
+const PARALLEL_LANES_KEY = 'localdrop_parallel_lanes';
+const FORCE_LAN_KEY = 'localdrop_force_lan_only';
 
 function makeId() {
   return typeof crypto !== 'undefined' && crypto.randomUUID
@@ -54,6 +56,27 @@ function getSavedChunkSize() {
   return WEBRTC_DEFAULTS.CHUNK_SIZE;
 }
 
+function getSavedParallelLanes() {
+  try {
+    const val = Number(localStorage.getItem(PARALLEL_LANES_KEY));
+    if (val === 1 || val === 2 || val === 4) return val;
+  } catch {
+    // Ignore
+  }
+  return WEBRTC_DEFAULTS.PARALLEL_LANES;
+}
+
+function getSavedForceLanOnly() {
+  try {
+    const val = localStorage.getItem(FORCE_LAN_KEY);
+    if (val === 'true') return true;
+    if (val === 'false') return false;
+  } catch {
+    // Ignore
+  }
+  return true; // Default ON as requested — pure host LAN-only test mode
+}
+
 export default function App() {
   const [signalingStatus, setSignalingStatus] = useState('connecting');
   const [selfPeer, setSelfPeer] = useState(null);
@@ -64,8 +87,11 @@ export default function App() {
 
   const [selectedPeerId, setSelectedPeerId] = useState(null);
   const [chunkSize, setChunkSize] = useState(getSavedChunkSize);
+  const [parallelLanes, setParallelLanes] = useState(getSavedParallelLanes);
+  const [forceLanOnly, setForceLanOnly] = useState(getSavedForceLanOnly);
   const [verifyHash, setVerifyHash] = useState(true);
   const [peerConnectionKinds, setPeerConnectionKinds] = useState(() => new Map());
+  const [peerConnectionDetails, setPeerConnectionDetails] = useState(() => new Map());
 
   const [incomingRequest, setIncomingRequest] = useState(null);
   const [acceptingIncoming, setAcceptingIncoming] = useState(false);
@@ -81,6 +107,8 @@ export default function App() {
   const sessionsRef = useRef(new Map()); // peerId -> PeerTransferSession
   const pendingOutgoingRef = useRef(new Map()); // batchId -> { targetPeer, fileItems, chunkSize }
   const chunkSizeRef = useRef(chunkSize);
+  const parallelLanesRef = useRef(parallelLanes);
+  const forceLanOnlyRef = useRef(forceLanOnly);
   const verifyHashRef = useRef(verifyHash);
   const peersRef = useRef(peers);
 
@@ -92,6 +120,24 @@ export default function App() {
       // Ignore
     }
   }, [chunkSize]);
+
+  useEffect(() => {
+    parallelLanesRef.current = parallelLanes;
+    try {
+      localStorage.setItem(PARALLEL_LANES_KEY, String(parallelLanes));
+    } catch {
+      // Ignore
+    }
+  }, [parallelLanes]);
+
+  useEffect(() => {
+    forceLanOnlyRef.current = forceLanOnly;
+    try {
+      localStorage.setItem(FORCE_LAN_KEY, String(forceLanOnly));
+    } catch {
+      // Ignore
+    }
+  }, [forceLanOnly]);
 
   useEffect(() => {
     verifyHashRef.current = verifyHash;
@@ -116,12 +162,19 @@ export default function App() {
     [dismissToast]
   );
 
-  const setPeerConnKind = useCallback((peerId, kind) => {
+  const setPeerConnKind = useCallback((peerId, kind, details = null) => {
     setPeerConnectionKinds((prev) => {
       const next = new Map(prev);
       next.set(peerId, kind);
       return next;
     });
+    if (details) {
+      setPeerConnectionDetails((prev) => {
+        const next = new Map(prev);
+        next.set(peerId, details);
+        return next;
+      });
+    }
   }, []);
 
   const upsertActiveTransfer = useCallback((key, patch) => {
@@ -155,7 +208,7 @@ export default function App() {
   );
 
   const createSession = useCallback(
-    ({ remotePeer, role, batchId }) => {
+    ({ remotePeer, role, batchId, laneCount = null, forceLan = null }) => {
       // Replace any previous stale session with the same peer cleanly
       const old = sessionsRef.current.get(remotePeer.id);
       if (old) old.close();
@@ -166,14 +219,22 @@ export default function App() {
         role,
         batchId,
         chunkSize: chunkSizeRef.current,
+        laneCount: laneCount ?? parallelLanesRef.current,
+        forceLanOnly: forceLan ?? forceLanOnlyRef.current,
         verifyHash: verifyHashRef.current,
         callbacks: {
-          onConnectionState: ({ kind }) => {
-            setPeerConnKind(remotePeer.id, kind);
+          onConnectionState: ({ kind, details }) => {
+            setPeerConnKind(remotePeer.id, kind, details);
             const label = getConnectionLabel(kind);
             setActiveTransfers((prev) =>
               prev.map((t) =>
-                t.batchId === batchId ? { ...t, connectionLabel: label } : t
+                t.batchId === batchId
+                  ? {
+                      ...t,
+                      connectionLabel: label,
+                      connectionSummary: details?.summary || t.connectionSummary,
+                    }
+                  : t
               )
             );
           },
@@ -224,8 +285,10 @@ export default function App() {
             sha256,
             avgSpeedBps,
             connectionKind,
+            connectionDetails,
           }) => {
             const label = getConnectionLabel(connectionKind);
+            const summary = connectionDetails?.summary || '';
             upsertActiveTransfer(`${batchId}-${fileId}`, {
               status: TRANSFER_STATUS.COMPLETED,
               progress: 100,
@@ -233,6 +296,7 @@ export default function App() {
               sha256,
               avgSpeedBps,
               connectionLabel: label,
+              connectionSummary: summary,
             });
             pushHistory({
               name,
@@ -243,11 +307,12 @@ export default function App() {
               peerName: remotePeer.name,
               status: TRANSFER_STATUS.COMPLETED,
               connectionLabel: label,
+              connectionSummary: summary,
               completedAt: new Date().toISOString(),
             });
             addToast({
               type: 'success',
-              title: role === 'sender' ? 'File sent & verified' : 'File received & verified',
+              title: role === 'sender' ? 'File sent' : 'File received',
               message: `${name} • ${formatSpeed(avgSpeedBps)}`,
             });
           },
@@ -401,16 +466,17 @@ export default function App() {
         return;
       }
 
-      // Receiver accepted — establish direct WebRTC DataChannel & stream files!
+      // Receiver accepted — establish parallel WebRTC DataChannels & stream files!
       const session = createSession({
         remotePeer: pending.targetPeer,
         role: 'sender',
         batchId,
+        laneCount: pending.laneCount,
+        forceLan: pending.forceLanOnly,
       });
 
       try {
-        await session.init();
-        await session.createAndSendOffer();
+        await session.createAndSendOffers();
         await session.sendFiles(pending.fileItems);
       } catch (err) {
         addToast({
@@ -441,7 +507,7 @@ export default function App() {
       }
     };
 
-    const onWebrtcOffer = async ({ fromPeer, sdp, transferId }) => {
+    const onWebrtcOffer = async ({ fromPeer, sdp, lane = 0, transferId }) => {
       if (!fromPeer?.id) return;
       let session = sessionsRef.current.get(fromPeer.id);
       if (!session || session.role !== 'receiver') {
@@ -452,7 +518,7 @@ export default function App() {
         });
       }
       try {
-        await session.handleOffer(sdp);
+        await session.handleOffer(sdp, lane);
       } catch (err) {
         addToast({
           type: 'error',
@@ -462,11 +528,11 @@ export default function App() {
       }
     };
 
-    const onWebrtcAnswer = async ({ fromPeerId, sdp }) => {
+    const onWebrtcAnswer = async ({ fromPeerId, sdp, lane = 0 }) => {
       const session = sessionsRef.current.get(fromPeerId);
       if (!session) return;
       try {
-        await session.handleAnswer(sdp);
+        await session.handleAnswer(sdp, lane);
       } catch (err) {
         addToast({
           type: 'error',
@@ -476,10 +542,10 @@ export default function App() {
       }
     };
 
-    const onIceCandidate = async ({ fromPeerId, candidate }) => {
+    const onIceCandidate = async ({ fromPeerId, lane = 0, candidate }) => {
       const session = sessionsRef.current.get(fromPeerId);
       if (!session) return;
-      await session.handleIceCandidate(candidate);
+      await session.handleIceCandidate(candidate, lane);
     };
 
     socket.on('connect', onConnect);
@@ -601,6 +667,8 @@ export default function App() {
       targetPeer: selectedPeer,
       fileItems,
       chunkSize,
+      laneCount: parallelLanes,
+      forceLanOnly,
     });
 
     for (const item of fileItems) {
@@ -624,6 +692,8 @@ export default function App() {
       {
         targetPeerId: selectedPeer.id,
         batchId,
+        laneCount: parallelLanes,
+        forceLanOnly,
         files: fileItems.map((it) => ({
           id: it.id,
           name: it.file.name,
@@ -662,6 +732,11 @@ export default function App() {
         remotePeer: incomingRequest.fromPeer,
         role: 'receiver',
         batchId: incomingRequest.batchId,
+        laneCount: incomingRequest.laneCount || parallelLanesRef.current,
+        forceLan:
+          typeof incomingRequest.forceLanOnly === 'boolean'
+            ? incomingRequest.forceLanOnly
+            : forceLanOnlyRef.current,
       });
       session.preparedWriterHandles = prepared;
       await session.init();
@@ -756,6 +831,7 @@ export default function App() {
               selfPeer={selfPeer}
               selectedPeerId={selectedPeerId}
               peerConnectionKinds={peerConnectionKinds}
+              peerConnectionDetails={peerConnectionDetails}
               onSelectPeer={setSelectedPeerId}
               onRenameSelf={handleRenameSelf}
             />
@@ -769,6 +845,10 @@ export default function App() {
               selectedPeer={selectedPeer}
               chunkSize={chunkSize}
               onChunkSizeChange={setChunkSize}
+              parallelLanes={parallelLanes}
+              onParallelLanesChange={setParallelLanes}
+              forceLanOnly={forceLanOnly}
+              onForceLanOnlyChange={setForceLanOnly}
               verifyHash={verifyHash}
               onVerifyHashChange={setVerifyHash}
               receiverCaps={receiverCaps}

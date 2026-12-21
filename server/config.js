@@ -46,7 +46,9 @@ function parseList(value) {
     .filter(Boolean);
 }
 
-const rawOrigins = parseList(process.env.CORS_ORIGINS);
+const rawOrigins = parseList(process.env.CORS_ORIGINS).map((o) =>
+  o === '*' ? '*' : o.replace(/\/+$/, '')
+);
 
 export const CONFIG = {
   PORT: parsePositiveInt(process.env.PORT, 3000),

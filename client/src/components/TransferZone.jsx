@@ -8,8 +8,10 @@ import {
   Send,
   ShieldCheck,
   UploadCloud,
+  Wifi,
+  Zap,
 } from 'lucide-react';
-import { CHUNK_SIZE_OPTIONS } from '@shared/constants.js';
+import { CHUNK_SIZE_OPTIONS, PARALLEL_LANE_OPTIONS } from '@shared/constants.js';
 import FileIcon from './FileIcon.jsx';
 import {
   formatBytes,
@@ -22,6 +24,10 @@ export default function TransferZone({
   selectedPeer,
   chunkSize,
   onChunkSizeChange,
+  parallelLanes,
+  onParallelLanesChange,
+  forceLanOnly,
+  onForceLanOnlyChange,
   verifyHash,
   onVerifyHashChange,
   receiverCaps,
@@ -85,6 +91,19 @@ export default function TransferZone({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
+            onClick={() => onForceLanOnlyChange(!forceLanOnly)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              forceLanOnly
+                ? 'border-blue-500/45 bg-blue-500/20 text-blue-200'
+                : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-500'
+            }`}
+            title="Force pure host ICE candidates (no STUN/TURN) to verify true LAN-only speed."
+          >
+            <Wifi className="h-3.5 w-3.5" />
+            {forceLanOnly ? 'Pure Host: ON' : 'Pure Host: OFF'}
+          </button>
+          <button
+            type="button"
             onClick={() => onVerifyHashChange(!verifyHash)}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
               verifyHash
@@ -94,8 +113,24 @@ export default function TransferZone({
             title="Toggle SHA-256 verification. Turning it off can boost speed on slower phone CPUs (byte length is still checked)."
           >
             <ShieldCheck className="h-3.5 w-3.5" />
-            {verifyHash ? 'SHA-256: ON' : 'SHA-256: OFF (Turbo)'}
+            {verifyHash ? 'SHA-256: ON' : 'SHA-256: OFF'}
           </button>
+          <div className="inline-flex items-center gap-1">
+            <Zap className="h-3.5 w-3.5 text-violet-400" />
+            <select
+              id="parallel-lanes-select"
+              value={parallelLanes}
+              onChange={(e) => onParallelLanesChange(Number(e.target.value))}
+              className="rounded-lg border border-slate-700/80 bg-slate-950/80 px-2 py-1 text-xs font-medium text-slate-200 outline-none focus:border-indigo-500/60"
+              title="Parallel independent RTCPeerConnections"
+            >
+              {PARALLEL_LANE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label} — {opt.note}
+                </option>
+              ))}
+            </select>
+          </div>
           <label htmlFor="chunk-size-select" className="text-slate-400">
             Chunk:
           </label>
@@ -103,11 +138,11 @@ export default function TransferZone({
             id="chunk-size-select"
             value={chunkSize}
             onChange={(e) => onChunkSizeChange(Number(e.target.value))}
-            className="rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-slate-200 outline-none focus:border-indigo-500/60"
+            className="rounded-lg border border-slate-700/80 bg-slate-950/80 px-2 py-1 text-xs font-medium text-slate-200 outline-none focus:border-indigo-500/60"
           >
             {CHUNK_SIZE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label} — {opt.note}
+                {opt.label}
               </option>
             ))}
           </select>
@@ -177,14 +212,26 @@ export default function TransferZone({
         )}
       </div>
 
-      {/* Receiver Storage Capability Notice */}
-      <div
-        className={`mt-4 flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
-          receiverCaps?.supportsDirectDiskWrite
-            ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200'
-            : 'border-amber-500/25 bg-amber-500/10 text-amber-200'
-        }`}
-      >
+      {/* Receiver Storage Capability & Pure Host Notice */}
+      <div className="mt-4 space-y-2">
+        {forceLanOnly && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-blue-500/25 bg-blue-500/10 px-3.5 py-2 text-xs text-blue-200">
+            <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
+            <p className="leading-relaxed">
+              <strong>Pure Host (LAN-Only) is ON.</strong> Uses zero STUN/TURN — only direct
+              local Wi-Fi/hotspot <code className="font-mono">host</code> candidates. Toggle{' '}
+              <strong>Pure Host: OFF</strong> if transferring across different networks or if
+              mDNS blocks direct connection.
+            </p>
+          </div>
+        )}
+        <div
+          className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
+            receiverCaps?.supportsDirectDiskWrite
+              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200'
+              : 'border-amber-500/25 bg-amber-500/10 text-amber-200'
+          }`}
+        >
         {receiverCaps?.supportsDirectDiskWrite ? (
           <HardDriveDownload className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
         ) : (
@@ -209,6 +256,7 @@ export default function TransferZone({
             </>
           )}
         </p>
+        </div>
       </div>
 
       {/* Active Live Transfers */}
@@ -294,6 +342,12 @@ export default function TransferZone({
                       <p className="mt-1 flex items-center gap-1 text-[11px] text-rose-300">
                         <AlertCircle className="h-3 w-3 shrink-0" />
                         {tr.error}
+                      </p>
+                    )}
+
+                    {tr.connectionSummary && (
+                      <p className="mt-1 font-mono text-[10px] text-slate-400/90">
+                        {tr.connectionSummary}
                       </p>
                     )}
 
