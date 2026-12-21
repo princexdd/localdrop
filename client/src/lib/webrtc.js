@@ -27,11 +27,15 @@ function isPrivateAddress(addr = '') {
   return false;
 }
 
-function classifyConnection({ localType, remoteType, isRemotePrivate }) {
+function classifyConnection({ localType, remoteType, isRemotePrivate, forceLanOnly }) {
   if (localType === 'relay' || remoteType === 'relay') {
     return CONNECTION_KINDS.RELAYED;
   }
   if (localType === 'host' && remoteType === 'host') {
+    return CONNECTION_KINDS.DIRECT_LAN;
+  }
+  // In Pure Host mode (iceServers: []), NO STUN server exists — prflx is direct LAN discovery!
+  if (forceLanOnly && (localType === 'host' || localType === 'prflx' || remoteType === 'host' || remoteType === 'prflx')) {
     return CONNECTION_KINDS.DIRECT_LAN;
   }
   if ((localType === 'host' || localType === 'prflx') && isRemotePrivate) {
@@ -46,7 +50,7 @@ function classifyConnection({ localType, remoteType, isRemotePrivate }) {
   return CONNECTION_KINDS.CONNECTING;
 }
 
-export async function inspectConnectionDetails(pc, openLaneCount = 1) {
+export async function inspectConnectionDetails(pc, openLaneCount = 1, forceLanOnly = false) {
   if (!pc || pc.connectionState === 'closed') {
     return {
       kind: CONNECTION_KINDS.DISCONNECTED,
@@ -105,7 +109,7 @@ export async function inspectConnectionDetails(pc, openLaneCount = 1) {
     const protocol = (local.protocol || remote.protocol || 'udp').toLowerCase();
     const remoteAddr = remote.address || remote.ip || '';
     const isRemotePrivate = isPrivateAddress(remoteAddr);
-    const kind = classifyConnection({ localType, remoteType, isRemotePrivate });
+    const kind = classifyConnection({ localType, remoteType, isRemotePrivate, forceLanOnly });
 
     const maxKb = maxMessageSize > 0 ? `${Math.round(maxMessageSize / 1024)}KB` : '?';
     const scope = isRemotePrivate ? 'private' : remoteAddr ? 'public' : 'mDNS';
@@ -140,7 +144,7 @@ export function getConnectionLabel(kind) {
     case CONNECTION_KINDS.DIRECT_LAN:
       return 'Direct LAN P2P';
     case CONNECTION_KINDS.DIRECT_P2P:
-      return 'Direct P2P (STUN)';
+      return 'Direct P2P';
     case CONNECTION_KINDS.HAIRPIN_PUBLIC:
       return 'Public NAT (STUN)';
     case CONNECTION_KINDS.RELAYED:
@@ -239,7 +243,7 @@ export class PeerTransferSession {
     const primaryPc = this.lanes[0]?.pc;
     if (!primaryPc || this.closed) return;
     const openCount = this._getOpenDataLanes().length || 1;
-    const details = await inspectConnectionDetails(primaryPc, openCount);
+    const details = await inspectConnectionDetails(primaryPc, openCount, this.forceLanOnly);
     this.connectionKind = details.kind;
     this.connectionDetails = details;
     this.callbacks.onConnectionState?.({
